@@ -56,14 +56,15 @@ enum Windows {
                   let pid = entry[kCGWindowOwnerPID as String] as? pid_t,
                   let app = apps[pid],
                   pids?.contains(pid) ?? true,
-                  (entry[kCGWindowLayer as String] as? Int) == 0,
+                  let layer = entry[kCGWindowLayer as String] as? Int, layer == 0 || layer == -1,
                   let boundsDict = entry[kCGWindowBounds as String] as? NSDictionary,
                   let bounds = CGRect(dictionaryRepresentation: boundsDict),
                   bounds.width >= 100, bounds.height >= 60 else { continue }
             let alpha = entry[kCGWindowAlpha as String] as? Double ?? 1
             let visible = entry[kCGWindowIsOnscreen as String] as? Bool ?? false
             let title = entry[kCGWindowName as String] as? String ?? ""
-            guard alpha > 0 else { continue }
+            // Layer -1 is just under normal windows: the Claude app's main window sits there. Untitled ones are helpers.
+            guard alpha > 0, layer == 0 || !title.isEmpty else { continue }
             let info = WindowInfo(id: id, pid: pid, title: title, bounds: bounds, isMinimized: false, isOnScreen: visible, app: app)
             if visible {
                 onScreen.append(info)
