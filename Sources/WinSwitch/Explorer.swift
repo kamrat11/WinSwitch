@@ -195,7 +195,11 @@ final class Explorer: NSWindowController, NSWindowDelegate, NSTableViewDataSourc
             if id == "size" { column.headerCell.alignment = .right }
             table.addTableColumn(column)
         }
-        table.sortDescriptors = [NSSortDescriptor(key: "name", ascending: true)]
+        // The last sort used is remembered, across windows and restarts.
+        let savedKey = UserDefaults.standard.string(forKey: "explorerSortKey") ?? "name"
+        let sortKey = ["name", "date", "type", "size"].contains(savedKey) ? savedKey : "name"
+        let sortAscending = UserDefaults.standard.object(forKey: "explorerSortAscending") as? Bool ?? true
+        table.sortDescriptors = [NSSortDescriptor(key: sortKey, ascending: sortAscending)]
         table.style = .fullWidth
         table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle // Name takes the spare width
         table.usesAlternatingRowBackgroundColors = false
@@ -829,6 +833,10 @@ final class Explorer: NSWindowController, NSWindowDelegate, NSTableViewDataSourc
 
     func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
         guard tableView === table else { return }
+        if let descriptor = table.sortDescriptors.first, let key = descriptor.key {
+            UserDefaults.standard.set(key, forKey: "explorerSortKey")
+            UserDefaults.standard.set(descriptor.ascending, forKey: "explorerSortAscending")
+        }
         let selected = selectedURLs()
         applyFilterAndSort()
         select(selected)
