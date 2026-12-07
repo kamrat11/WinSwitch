@@ -65,6 +65,8 @@ enum Windows {
             let title = entry[kCGWindowName as String] as? String ?? ""
             // Layer -1 is just under normal windows: the Claude app's main window sits there. Untitled ones are helpers.
             guard alpha > 0, layer == 0 || !title.isEmpty else { continue }
+            // WinSwitch's own windows: File Explorer and Task Manager, not its untitled panels and helpers.
+            if pid == getpid() && (layer != 0 || title.isEmpty) { continue }
             let info = WindowInfo(id: id, pid: pid, title: title, bounds: bounds, isMinimized: false, isOnScreen: visible, app: app)
             if visible {
                 onScreen.append(info)
@@ -80,7 +82,8 @@ enum Windows {
         // Minimized windows come from Accessibility, which knows the minimized state.
         var minimized: [WindowInfo] = []
         var minimizedIds = Set<CGWindowID>()
-        for app in apps.values where includeMinimized && pids?.contains(app.processIdentifier) ?? true {
+        // Our own minimized windows are already listed above with their titles; no Accessibility call to ourselves.
+        for app in apps.values where includeMinimized && app.processIdentifier != getpid() && pids?.contains(app.processIdentifier) ?? true {
             for element in axWindows(pid: app.processIdentifier) where axBool(element, kAXMinimizedAttribute) {
                 guard let id = windowId(element), !seen.contains(id) else { continue }
                 minimizedIds.insert(id)
@@ -102,7 +105,19 @@ enum Windows {
 
     // MARK: Focus and close
 
+    /// One of WinSwitch's own windows (File Explorer, Task Manager): handled in-process, not through Accessibility.
+    private static func own(_ window: WindowInfo, _ body: @escaping @MainActor (NSWindow) -> Void) -> Bool {
+        guard window.pid == getpid() else { return false }
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                if let w = NSApp.windows.first(where: { $0.windowNumber == Int(window.id) }) { body(w) }
+            }
+        }
+        return true
+    }
+
     static func focus(_ window: WindowInfo) {
+        if own(window, { if $0.isMiniaturized { $0.deminiaturize(nil) }; focusOwn($0) }) { return }
         let element = axElement(for: window)
         // The live state, not only the listed one: the window may have been minimized since it was listed.
         if let element, window.isMinimized || axBool(element, kAXMinimizedAttribute) {
@@ -211,6 +226,7 @@ enum Windows {
     }
 
     static func close(_ window: WindowInfo) {
+        if own(window, { $0.performClose(nil) }) { return }
         guard let element = axElement(for: window) else { return }
         var button: CFTypeRef?
         if AXUIElementCopyAttributeValue(element, kAXCloseButtonAttribute as CFString, &button) == .success, let button {
@@ -219,12 +235,14 @@ enum Windows {
     }
 
     static func setMinimized(_ window: WindowInfo, _ minimized: Bool) {
+        if own(window, { minimized ? $0.miniaturize(nil) : $0.deminiaturize(nil) }) { return }
         guard let element = axElement(for: window) else { return }
         AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, minimized ? kCFBooleanTrue : kCFBooleanFalse)
     }
 
     /// Presses the window's own green button: full screen in most apps, zoom in the rest.
     static func zoom(_ window: WindowInfo) {
+        if own(window, { $0.zoom(nil) }) { return }
         guard let element = axElement(for: window) else { return }
         var button: CFTypeRef?
         if AXUIElementCopyAttributeValue(element, kAXZoomButtonAttribute as CFString, &button) == .success, let button {
@@ -233,7 +251,10 @@ enum Windows {
     }
 
     /// Whether the app still has the window (a closed one is gone; one asking to save changes is not).
-    static func exists(_ window: WindowInfo) -> Bool { axElement(for: window) != nil }
+    static func exists(_ window: WindowInfo) -> Bool {
+        if window.pid == getpid() { return list(pids: [window.pid], includeMinimized: false).contains(window) }
+        return axElement(for: window) != nil
+    }
 
     /// Makes `wid` the key window of its process with a synthetic mouse-down record (CGSEvent.h layout).
     /// The buffer is 0x100 although the record is 0xf8: the window server reads past the record on recent macOS.

@@ -69,9 +69,9 @@ enum Settings {
         set { defaults.set(newValue, forKey: "passthroughBundlePrefixes") }
     }
 
-    /// Apps never listed in the switcher or Dock previews: WinSwitch itself plus the bundle ids in the
+    /// Apps never listed in the switcher or Dock previews: the bundle ids in the
     /// `excludedBundleIds` default (`defaults write com.kamrat.WinSwitch excludedBundleIds -array com.apple.Music`).
     static var hiddenBundleIds: Set<String> {
-        Set(["com.kamrat.WinSwitch"] + (defaults.stringArray(forKey: "excludedBundleIds") ?? []))
+        Set(defaults.stringArray(forKey: "excludedBundleIds") ?? [])
     }
 }
