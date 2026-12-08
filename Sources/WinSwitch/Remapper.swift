@@ -99,6 +99,11 @@ final class Remapper {
             return false
         }
 
+        // Hebrew keyboard: Shift or Caps Lock types English capitals.
+        if !cmd && !ctrl && !alt && (shift || flags.contains(.maskAlphaShift)) {
+            InputLanguage.capitalizeInHebrew(event, keyCode: keyCode)
+        }
+
         if inTerminal {
             remapTerminal(event, keyCode: keyCode, ctrl: ctrl, cmd: cmd, alt: alt, shift: shift)
         } else {
